@@ -29,6 +29,56 @@ function isPreOrderName(name: string): boolean {
   );
 }
 
+function toNumeric(val: unknown): number {
+  if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+  if (typeof val === "string") {
+    const cleaned = val.replace(/[^0-9.,-]/g, "").replace(/,/g, "");
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : 0;
+  }
+  return 0;
+}
+
+const FASHION_KEYWORDS = [
+  "fashion",
+  "pakaian",
+  "busana",
+  "hijab",
+  "tas",
+  "sepatu",
+  "wanita",
+  "gamis",
+  "dress",
+  "blouse",
+  "rok",
+  "kulot",
+  "rajut",
+  "kardigan",
+  "cardigan",
+  "sweater",
+  "bolero",
+  "baju",
+  "celana",
+  "kemeja",
+  "abaya",
+  "tunik",
+  "outer",
+  "blazer",
+  "pashmina",
+];
+
+function isWomensFashionItem(item: Record<string, unknown>): boolean {
+  const priCat = item.pri_category as Record<string, unknown> | undefined;
+  const catName = String(
+    priCat?.category_name || item.category_name || ""
+  ).toLowerCase();
+  const prodName = String(
+    item.product_name || item.title || item.name || ""
+  ).toLowerCase();
+  const combined = `${catName} ${prodName}`;
+  return FASHION_KEYWORDS.some((kw) => combined.includes(kw));
+}
+
 export async function POST(request: Request) {
   try {
     const body = (await request.json().catch(() => ({}))) as SyncRequestBody;
@@ -149,7 +199,7 @@ export async function POST(request: Request) {
         });
       }
 
-      // 3. Top 50 Products or Top 20 Creators
+      // 3. Top 50 Products or Top 20 Creators (minimal proven Kalodata OpenAPI body)
       const customProductUrl = (body.kalodataProductEndpoint || "").trim();
       const targetUrl =
         type === "creators"
@@ -164,7 +214,7 @@ export async function POST(request: Request) {
               currency: "IDR",
               date_range: "last30Day",
               sort_field: { field: "revenue", type: "DESC" },
-              page_size: body.testOnly ? 1 : 20,
+              page_size: body.testOnly ? 5 : 20,
               page_number: 1,
             }
           : {
@@ -172,15 +222,9 @@ export async function POST(request: Request) {
               language: "id-ID",
               currency: "IDR",
               date_range: "lastDay",
-              sort_field: { field: "video_revenue", type: "DESC" },
-              page_size: body.testOnly ? 1 : 50,
+              sort_field: { field: "revenue", type: "DESC" },
+              page_size: body.testOnly ? 5 : 50,
               page_number: 1,
-              is_affiliate: 1,
-              need_image: 1,
-              need_extra: true,
-              ...(Array.isArray(body.categoryIds) && body.categoryIds.length > 0
-                ? { category_ids: body.categoryIds }
-                : {}),
             };
 
       const result = await callKalodataApi({
@@ -221,12 +265,27 @@ export async function POST(request: Request) {
       let filteredPreOrderCount = 0;
 
       if (type === "products") {
-        const before = rawItems.length;
-        rawItems = rawItems.filter((item) => {
+        // Server-side filtering: remove Pre-Order & commission_rate <= 0
+        const beforePo = rawItems.length;
+        const validNonPo = rawItems.filter((item) => {
           const name = String(item.product_name || item.title || item.name || "");
-          return !isPreOrderName(name);
+          if (isPreOrderName(name)) return false;
+          const comm = toNumeric(item.commission_rate ?? item.commission);
+          if (item.commission_rate !== undefined && comm <= 0) return false;
+          return true;
         });
-        filteredPreOrderCount = before - rawItems.length;
+        filteredPreOrderCount = beforePo - validNonPo.length;
+
+        // Filter Women's Fashion when present (fallback to all valid non-PO if none matched)
+        const fashionOnly = validNonPo.filter(isWomensFashionItem);
+        rawItems = fashionOnly.length > 0 ? fashionOnly : validNonPo;
+
+        // Sort by video_revenue DESC (non-LIVE yellow basket revenue)
+        rawItems.sort((a, b) => {
+          const va = toNumeric(a.video_revenue ?? a.revenue);
+          const vb = toNumeric(b.video_revenue ?? b.revenue);
+          return vb - va;
+        });
       }
 
       if (rawItems.length === 0) {

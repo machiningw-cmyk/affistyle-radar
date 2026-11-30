@@ -158,11 +158,9 @@ export async function POST(request: Request) {
             currency: "IDR",
             date_range: "last30Day",
             keyword: query,
-            sort_field: { field: "video_revenue", type: "DESC" },
+            sort_field: { field: "revenue", type: "DESC" },
             page_size: 8,
             page_number: 1,
-            need_image: 1,
-            need_extra: true,
           },
         });
 

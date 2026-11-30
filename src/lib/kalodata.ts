@@ -12,12 +12,11 @@ export const KALODATA_ENDPOINTS = {
 export function buildKalodataHeaders(
   apiKey: string,
   mode: KalodataHeaderMode = "secret-key",
-  customHeaderName = ""
+  customHeaderName = "",
+  method: "GET" | "POST" = "POST"
 ): Record<string, string> {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    Accept: "application/json",
-  };
+  const headers: Record<string, string> =
+    method === "POST" ? { "Content-Type": "application/json" } : {};
   if (mode === "bearer") {
     headers["Authorization"] = `Bearer ${apiKey}`;
   } else if (mode === "x-api-key") {
@@ -59,7 +58,8 @@ export async function callKalodataApi(params: {
       headers: buildKalodataHeaders(
         params.apiKey,
         params.headerMode,
-        params.customHeaderName
+        params.customHeaderName,
+        params.method
       ),
       ...(params.method === "POST" && params.body
         ? { body: JSON.stringify(params.body) }
