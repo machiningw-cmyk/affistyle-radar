@@ -6,6 +6,7 @@ import type {
   DailyTrendPoint,
   ProductCreatorRef,
   ProductItem,
+  ProductWinningVideo,
 } from "@/types";
 
 function seededRandom(seed: number): () => number {
@@ -15,6 +16,16 @@ function seededRandom(seed: number): () => number {
     s = (s * 16807) % 2147483647;
     return (s - 1) / 2147483646;
   };
+}
+
+function formatPastDate(daysAgo: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  return d.toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
 }
 
 const PRODUCT_TEMPLATES: {
@@ -27,9 +38,9 @@ const PRODUCT_TEMPLATES: {
   hook: string;
 }[] = [
   { name: "Gamis Crinkle Airflow Busui Friendly Premium", subCategory: "Gamis & Dress", shop: "Nayla Modest Official", price: 119000, comm: 16, aiBias: 0.78, hook: "Jujur nyesel baru tahu gamis seratus ribuan tapi jatuhnya semewah ini!" },
+  { name: "Joly Bolero Sweater Rajut Wanita Jumbo LD 130 cm", subCategory: "Outerwear", shop: "KnitHaus Bandung", price: 95000, comm: 18, aiBias: 0.84, hook: "Jangan beli bolero rajut sebelum lihat bahan tebal LD 130 cm yang satu ini!" },
   { name: "Blouse Korean Style Ribbon Puff Sleeve Linen", subCategory: "Atasan Wanita", shop: "Seoulita Wear ID", price: 89000, comm: 18, aiBias: 0.82, hook: "Baju kantor anti lecek yang bikin pinggang auto kelihatan ramping!" },
   { name: "Celana Kulot Highwaist Scuba Anti Kusut", subCategory: "Bawahan", shop: "Mila Daily Pants", price: 79000, comm: 15, aiBias: 0.64, hook: "Tinggi 155cm pakai kulot ini langsung kelihatan jenjang kayak 168cm!" },
-  { name: "Cardigan Rajut Crop Oversize Soft Knit", subCategory: "Outerwear", shop: "KnitHaus Bandung", price: 95000, comm: 17, aiBias: 0.74, hook: "Jangan beli cardigan rajut sebelum lihat ketebalan benang yang satu ini!" },
   { name: "Setelan One Set Rayon Twill Polos Adem", subCategory: "One Set", shop: "Aira Homewear Studio", price: 129000, comm: 15, aiBias: 0.42, hook: "Satu setelan bisa buat ngemal, arisan, sampai jemput anak tanpa ribet!" },
   { name: "Dress Kondangan Satin Silk Drapery Elegant", subCategory: "Gamis & Dress", shop: "Velvetia Boutique", price: 165000, comm: 20, aiBias: 0.85, hook: "Dress kondangan harga pelajar tapi dikira beli di butik 600 ribuan!" },
   { name: "Pashmina Silk Shimmer Premium Anti Licin", subCategory: "Hijab", shop: "Luma Hijab Official", price: 39000, comm: 22, aiBias: 0.71, hook: "Pashmina shimmer yang nggak bikin budeg dan langsung tegak di dahi!" },
@@ -53,10 +64,7 @@ const PRODUCT_TEMPLATES: {
   { name: "Rok Satin Bias Cut Glossy Old Money", subCategory: "Bawahan", shop: "ChicOffice Jakarta", price: 92000, comm: 19, aiBias: 0.88, hook: "Rok satin old money look yang nggak nyeplak di pinggul!" },
 ];
 
-const VARIANT_SUFFIXES = [
-  "Edisi Terbaru",
-  "Best Seller 2026",
-];
+const VARIANT_SUFFIXES = ["Edisi Terbaru", "Best Seller 2026"];
 
 const AI_CREATOR_SEEDS: {
   handle: string;
@@ -137,10 +145,16 @@ export function getMockTop50Products(): ProductItem[] {
   for (let idx = 0; idx < 50; idx++) {
     const tpl = PRODUCT_TEMPLATES[idx % PRODUCT_TEMPLATES.length];
     const variant = idx < 25 ? "" : ` — ${VARIANT_SUFFIXES[idx % 2]}`;
+    const productId = `173274729332228${String(1001 + idx)}`;
+    const tiktokProductUrl = `https://www.tiktok.com/shop/pdp/${productId}`;
+
     const rankDecay = Math.pow(0.955, idx);
-    const sold1d = Math.max(45, Math.round((1380 * rankDecay) * (0.88 + rand() * 0.24)));
+    const sold1d = Math.max(45, Math.round(1380 * rankDecay * (0.88 + rand() * 0.24)));
     const price = tpl.price + (idx >= 25 ? Math.round((rand() - 0.4) * 15) * 1000 : 0);
-    const commRate = Math.min(25, Math.max(10, tpl.comm + (idx >= 25 ? Math.round((rand() - 0.5) * 4) : 0)));
+    const commRate = Math.min(
+      25,
+      Math.max(10, tpl.comm + (idx >= 25 ? Math.round((rand() - 0.5) * 4) : 0))
+    );
     const commissionRp = Math.round((price * commRate) / 100);
     const gmv1d = sold1d * price;
 
@@ -160,12 +174,14 @@ export function getMockTop50Products(): ProductItem[] {
           ? "Campuran AI"
           : "Dominan Non-AI";
 
-    // AI Feasibility Score (0-100): high commission + strong AI share + healthy volume + manageable competition
     const commScore = Math.min(30, commRate * 1.45);
     const aiFitScore = Math.min(30, aiSalesShare * 0.34);
     const demandScore = Math.min(25, (sold1d / 900) * 25);
     const compScore = Math.max(5, 15 - totalAff * 0.08);
-    const aiScore = Math.min(98, Math.max(54, Math.round(commScore + aiFitScore + demandScore + compScore)));
+    const aiScore = Math.min(
+      98,
+      Math.max(54, Math.round(commScore + aiFitScore + demandScore + compScore))
+    );
 
     const aiScoreReason =
       aiScore >= 85
@@ -174,7 +190,6 @@ export function getMockTop50Products(): ProductItem[] {
           ? `Layak dipromosikan: margin komisi ${commRate}% sehat dengan ${aiAffiliatorCount} affiliator AI aktif, cocok pakai hook pembeda.`
           : `Kompetisi cukup padat (${totalAff} affiliator); prioritaskan angle Try-On atau perbandingan bahan agar menonjol.`;
 
-    // Build 3 AI + 2 Non-AI top creators for this product
     const topCreators: ProductCreatorRef[] = [];
     for (let c = 0; c < 3; c++) {
       const seedCreator = AI_CREATOR_SEEDS[(idx + c * 3) % AI_CREATOR_SEEDS.length];
@@ -207,12 +222,63 @@ export function getMockTop50Products(): ProductItem[] {
       });
     }
 
+    const sortedCreators = topCreators.sort((a, b) => b.gmv1d - a.gmv1d);
+
+    // a. Video Winning Penjualan Tertinggi (30 hari / all-time)
+    const winningVideosAllTime: ProductWinningVideo[] = sortedCreators
+      .slice(0, 3)
+      .map((cr, vIdx) => {
+        const sold30d = Math.max(180, Math.round(cr.sold1d * (14 - vIdx * 3)));
+        const videoId = `744${String(1000000000000000 + idx * 100 + vIdx)}`;
+        return {
+          id: `win-all-${idx}-${vIdx}`,
+          creatorHandle: cr.handle,
+          creatorName: cr.displayName,
+          isAi: cr.isAi,
+          soldCount: sold30d,
+          gmvRp: sold30d * price,
+          hookSummary:
+            vIdx === 0
+              ? tpl.hook
+              : vIdx === 1
+                ? `Cek detail bahan ${tpl.name.split(" ").slice(0, 3).join(" ")} ini sebelum stok warna favorit habis!`
+                : `Real try-on! Nggak nyangka harga ${Math.round(price / 1000)}rb jatuhnya serapi ini di badan.`,
+          postedDate: formatPastDate(11 + vIdx * 6),
+          tiktokVideoUrl: `https://www.tiktok.com/${cr.handle}/video/${videoId}`,
+        };
+      });
+
+    // b. Video Terlaris 7 Hari Terakhir
+    const winningVideos7d: ProductWinningVideo[] = sortedCreators
+      .slice(0, 3)
+      .map((cr, vIdx) => {
+        const sold7d = Math.max(55, Math.round(cr.sold1d * (4.6 - vIdx * 1.1)));
+        const videoId = `745${String(2000000000000000 + idx * 100 + vIdx)}`;
+        return {
+          id: `win-7d-${idx}-${vIdx}`,
+          creatorHandle: cr.handle,
+          creatorName: cr.displayName,
+          isAi: cr.isAi,
+          soldCount: sold7d,
+          gmvRp: sold7d * price,
+          hookSummary:
+            vIdx === 0
+              ? `Minggu ini viral banget! ${tpl.hook}`
+              : vIdx === 1
+                ? `Pegang langsung kainnya biar kamu lihat sendiri sejatuh apa bahannya!`
+                : `OOTD anti gagal buat harian & kondangan — warna paling cepat ludes di keranjang kuning!`,
+          postedDate: formatPastDate(1 + vIdx * 2),
+          tiktokVideoUrl: `https://www.tiktok.com/${cr.handle}/video/${videoId}`,
+        };
+      });
+
     items.push({
-      id: `17294810${String(1001 + idx)}`,
+      id: productId,
       rank: idx + 1,
       name: `${tpl.name}${variant}`,
       subCategory: tpl.subCategory,
       shopName: tpl.shop,
+      tiktokProductUrl,
       price,
       commissionRate: commRate,
       commissionRp,
@@ -229,7 +295,9 @@ export function getMockTop50Products(): ProductItem[] {
       aiScoreReason,
       aiClassifierLabel,
       trend30d: buildTrend30d(sold1d, aiRatio, totalAff, rand),
-      topCreators: topCreators.sort((a, b) => b.gmv1d - a.gmv1d),
+      topCreators: sortedCreators,
+      winningVideosAllTime,
+      winningVideos7d,
     });
   }
 
@@ -264,9 +332,9 @@ export function getMockTop20Creators(): CreatorProfile[] {
       });
     }
 
-    const topProducts: CreatorTopProduct[] = [0, 1, 2, 3].map((offset) => {
+    const topProducts: CreatorTopProduct[] = [0, 1, 2, 3, 4].map((offset) => {
       const p = products[(idx * 2 + offset * 5) % products.length];
-      const sold30d = Math.max(120, Math.round((checkout30d * (0.34 - offset * 0.06))));
+      const sold30d = Math.max(120, Math.round(checkout30d * (0.32 - offset * 0.05)));
       const estComm = Math.round(sold30d * p.price * (p.commissionRate / 100));
       return {
         productId: p.id,
@@ -275,22 +343,61 @@ export function getMockTop20Creators(): CreatorProfile[] {
         commissionRate: p.commissionRate,
         sold30d,
         estimatedCommissionRp: estComm,
+        tiktokProductUrl: p.tiktokProductUrl,
       };
     });
 
+    // Video Produk Paling Laris (30d top converting videos)
     const topVideos: CreatorTopVideo[] = topProducts.slice(0, 3).map((tp, vIdx) => {
       const p = products.find((item) => item.id === tp.productId) ?? products[0];
-      const views = Math.round((420_000 - vIdx * 110_000) * (0.75 + rand() * 0.5));
+      const views = Math.round((420_000 - vIdx * 105_000) * (0.75 + rand() * 0.5));
+      const sold = Math.round(tp.sold30d * 0.62);
+      const vidNum = `744${String(5000000000000000 + idx * 100 + vIdx)}`;
       return {
-        id: `vid-${idx}-${vIdx}`,
-        title: `Review ${tp.name.slice(0, 38)}...`,
-        hookText: p.topCreators[0]?.hookSample || "Jujur nyesel baru tahu baju sebagus ini!",
+        id: `vid-top-${idx}-${vIdx}`,
+        title: `Review ${tp.name.slice(0, 42)}`,
+        linkedProductName: tp.name,
+        linkedProductId: tp.productId,
+        hookText:
+          p.topCreators[0]?.hookSample || "Jujur nyesel baru tahu baju sebagus ini!",
         views,
         likes: Math.round(views * (0.045 + rand() * 0.03)),
-        sold: Math.round(tp.sold30d * 0.62),
+        sold,
         estimatedCommissionRp: Math.round(tp.estimatedCommissionRp * 0.62),
+        conversionRate: Number((3.8 - vIdx * 0.5 + rand() * 0.8).toFixed(1)),
         durationSec: 18 + vIdx * 6,
-        postedAgo: `${2 + vIdx * 3} hari lalu`,
+        postedDate: formatPastDate(8 + vIdx * 5),
+        postedAgo: `${8 + vIdx * 5} hari lalu`,
+        tiktokVideoUrl: `https://www.tiktok.com/${seed.handle}/video/${vidNum}`,
+      };
+    });
+
+    // 5 Konten Terbaru Terlaris (7 Hari Terakhir)
+    const recentTop5Videos7d: CreatorTopVideo[] = topProducts.map((tp, vIdx) => {
+      const p = products.find((item) => item.id === tp.productId) ?? products[0];
+      const daysAgo = Math.min(7, vIdx + 1);
+      const views = Math.round((185_000 - vIdx * 28_000) * (0.8 + rand() * 0.4));
+      const sold7d = Math.max(35, Math.round(tp.sold30d * (0.28 - vIdx * 0.03)));
+      const estComm7d = Math.round(sold7d * tp.price * (tp.commissionRate / 100));
+      const vidNum = `745${String(8000000000000000 + idx * 100 + vIdx)}`;
+      return {
+        id: `vid-7d-${idx}-${vIdx}`,
+        title: `Konten 7H #${vIdx + 1}: ${tp.name.slice(0, 36)}`,
+        linkedProductName: tp.name,
+        linkedProductId: tp.productId,
+        hookText:
+          p.winningVideos7d[vIdx % p.winningVideos7d.length]?.hookSummary ||
+          p.topCreators[0]?.hookSample ||
+          "Lihat detail kainnya, pantesan minggu ini langsung ludes!",
+        views,
+        likes: Math.round(views * (0.05 + rand() * 0.03)),
+        sold: sold7d,
+        estimatedCommissionRp: estComm7d,
+        conversionRate: Number((4.1 - vIdx * 0.35 + rand() * 0.6).toFixed(1)),
+        durationSec: 15 + vIdx * 4,
+        postedDate: formatPastDate(daysAgo),
+        postedAgo: `${daysAgo} hari lalu`,
+        tiktokVideoUrl: `https://www.tiktok.com/${seed.handle}/video/${vidNum}`,
       };
     });
 
@@ -299,6 +406,7 @@ export function getMockTop20Creators(): CreatorProfile[] {
       rank: idx + 1,
       handle: seed.handle,
       displayName: seed.name,
+      tiktokProfileUrl: `https://www.tiktok.com/${seed.handle}`,
       niche: seed.niche,
       followers: seed.followers,
       isAiCreator: true,
@@ -310,10 +418,10 @@ export function getMockTop20Creators(): CreatorProfile[] {
       revenue30d,
       topProducts,
       topVideos,
+      recentTop5Videos7d,
     };
   });
 
-  // Strictly sort by Estimated Commission Revenue (GMV x % commission) descending
   creators.sort((a, b) => b.estimatedCommission30d - a.estimatedCommission30d);
   creators.forEach((c, i) => {
     c.rank = i + 1;

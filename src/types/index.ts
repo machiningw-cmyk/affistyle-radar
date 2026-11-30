@@ -18,7 +18,13 @@ export type VideoEngine = "fal" | "veo" | "flow_pro";
 
 export type FalVideoModel = "kling-avatar" | "minimax-h3-max";
 
-export type DataSourceType = "kalodata" | "csv" | "simulation";
+export type DataSourceType =
+  | "kalodata"
+  | "echotik"
+  | "fastmoss"
+  | "apify"
+  | "csv"
+  | "simulation";
 
 export interface UserSession {
   email: string;
@@ -104,12 +110,25 @@ export interface ProductCreatorRef {
   hookSample: string;
 }
 
+export interface ProductWinningVideo {
+  id: string;
+  creatorHandle: string;
+  creatorName: string;
+  isAi: boolean;
+  soldCount: number;
+  gmvRp: number;
+  hookSummary: string;
+  postedDate: string;
+  tiktokVideoUrl: string;
+}
+
 export interface ProductItem {
   id: string; // TikTok Product ID
   rank: number;
   name: string;
   subCategory: string;
   shopName: string;
+  tiktokProductUrl: string;
   price: number;
   commissionRate: number; // percent e.g. 15
   commissionRp: number;
@@ -127,6 +146,8 @@ export interface ProductItem {
   aiClassifierLabel: "Dominan AI" | "Campuran AI" | "Dominan Non-AI";
   trend30d: DailyTrendPoint[];
   topCreators: ProductCreatorRef[];
+  winningVideosAllTime: ProductWinningVideo[];
+  winningVideos7d: ProductWinningVideo[];
 }
 
 export interface CreatorDailyRevenue {
@@ -142,18 +163,24 @@ export interface CreatorTopProduct {
   commissionRate: number;
   sold30d: number;
   estimatedCommissionRp: number;
+  tiktokProductUrl: string;
 }
 
 export interface CreatorTopVideo {
   id: string;
   title: string;
+  linkedProductName: string;
+  linkedProductId: string;
   hookText: string;
   views: number;
   likes: number;
   sold: number;
   estimatedCommissionRp: number;
+  conversionRate: number;
   durationSec: number;
+  postedDate: string;
   postedAgo: string;
+  tiktokVideoUrl: string;
 }
 
 export interface CreatorProfile {
@@ -161,6 +188,7 @@ export interface CreatorProfile {
   rank: number;
   handle: string;
   displayName: string;
+  tiktokProfileUrl: string;
   niche: string;
   followers: number;
   isAiCreator: boolean;
@@ -172,6 +200,29 @@ export interface CreatorProfile {
   revenue30d: CreatorDailyRevenue[];
   topProducts: CreatorTopProduct[];
   topVideos: CreatorTopVideo[];
+  recentTop5Videos7d: CreatorTopVideo[];
+}
+
+export interface SearchProductCandidate {
+  id: string;
+  name: string;
+  shopName: string;
+  price: number;
+  commissionRate: number;
+  sold1d: number;
+  tiktokProductUrl: string;
+  matchScore: number;
+}
+
+export interface SearchCreatorCandidate {
+  id: string;
+  handle: string;
+  displayName: string;
+  niche: string;
+  followers: number;
+  estimatedCommission30d: number;
+  tiktokProfileUrl: string;
+  matchScore: number;
 }
 
 export interface DailyCacheEntry<T> {

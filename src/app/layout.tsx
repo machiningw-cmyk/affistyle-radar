@@ -38,7 +38,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="id">
-      <body className="min-h-dvh bg-slate-100 text-slate-900 antialiased">
+      <body className="min-h-dvh overflow-y-auto bg-slate-100 text-slate-900 antialiased">
         <PwaRegistrar />
         {children}
       </body>

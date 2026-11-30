@@ -14,7 +14,7 @@ import {
 } from "recharts";
 import {
   Bot,
-  CheckCircle2,
+  ExternalLink,
   Sparkles,
   Tag,
   TrendingUp,
@@ -22,7 +22,12 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { formatCompactNumber, formatCompactRupiah, formatRupiah } from "@/lib/format";
+import { WinningVideosSection } from "@/components/shared/WinningVideosSection";
+import {
+  formatCompactNumber,
+  formatCompactRupiah,
+  formatRupiah,
+} from "@/lib/format";
 import type { ProductItem, StudioHandoff } from "@/types";
 
 interface ProductDetailModalProps {
@@ -64,22 +69,25 @@ export function ProductDetailModal({
   }, [product, resolvedCreators]);
 
   const comparisonData = [
-    {
-      name: "Affiliator AI",
-      terjual: product.aiSold1d,
-    },
-    {
-      name: "Non-AI",
-      terjual: product.nonAiSold1d,
-    },
+    { name: "Affiliator AI", terjual: product.aiSold1d },
+    { name: "Non-AI", terjual: product.nonAiSold1d },
   ];
 
   const scoreGrade =
     product.aiScore >= 85
-      ? { label: "Sangat Layak (Grade A)", cls: "bg-emerald-100 text-emerald-800 border-emerald-200" }
+      ? {
+          label: "Sangat Layak (Grade A)",
+          cls: "bg-emerald-100 text-emerald-800 border-emerald-200",
+        }
       : product.aiScore >= 72
-        ? { label: "Layak (Grade B)", cls: "bg-amber-100 text-amber-800 border-amber-200" }
-        : { label: "Selektif (Grade C)", cls: "bg-slate-100 text-slate-700 border-slate-200" };
+        ? {
+            label: "Layak (Grade B)",
+            cls: "bg-amber-100 text-amber-800 border-amber-200",
+          }
+        : {
+            label: "Selektif (Grade C)",
+            cls: "bg-slate-100 text-slate-700 border-slate-200",
+          };
 
   return (
     <div
@@ -87,11 +95,11 @@ export function ProductDetailModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[92dvh] bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-2xl max-h-[90dvh] bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top bar */}
-        <div className="px-4 py-3.5 border-b border-slate-200 flex items-start justify-between gap-3 bg-white sticky top-0 z-10">
+        <div className="px-4 py-3.5 border-b border-slate-200 flex items-start justify-between gap-3 bg-white rounded-t-3xl shrink-0">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5 mb-1">
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">
@@ -100,17 +108,24 @@ export function ProductDetailModal({
               <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
                 Keranjang Kuning Non-LIVE
               </span>
-              <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                ID: {product.id}
-              </span>
+              <a
+                href={product.tiktokProductUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-900 text-white hover:bg-slate-700"
+              >
+                Buka di TikTok <ExternalLink className="w-2.5 h-2.5" />
+              </a>
             </div>
             <h3 className="text-sm font-bold text-slate-900 leading-snug">
               {product.name}
             </h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              {product.shopName} • {formatRupiah(product.price)} • Komisi{" "}
+              ID: {product.id} • {product.shopName} •{" "}
+              {formatRupiah(product.price)} • Komisi{" "}
               <strong className="text-rose-600">
-                {product.commissionRate}% ({formatRupiah(product.commissionRp)}/pcs)
+                {product.commissionRate}% ({formatRupiah(product.commissionRp)}
+                /pcs)
               </strong>
             </p>
           </div>
@@ -124,8 +139,8 @@ export function ProductDetailModal({
           </button>
         </div>
 
-        {/* Scrollable 6-Metric Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {/* Smooth Touch Scrollable Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-4">
           {/* 5. Skor Kelayakan Promosi (AI) */}
           <div className={`p-3.5 rounded-2xl border ${scoreGrade.cls}`}>
             <div className="flex items-center justify-between gap-2 mb-1">
@@ -133,7 +148,9 @@ export function ProductDetailModal({
                 <Sparkles className="w-4 h-4" />
                 <span>Skor Kelayakan Promosi (AI)</span>
               </div>
-              <span className="text-lg font-extrabold">{product.aiScore}/100</span>
+              <span className="text-lg font-extrabold">
+                {product.aiScore}/100
+              </span>
             </div>
             <p className="text-[11px] font-semibold mb-1">{scoreGrade.label}</p>
             <p className="text-xs leading-relaxed opacity-90">
@@ -158,9 +175,23 @@ export function ProductDetailModal({
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={product.trend30d}>
                   <defs>
-                    <linearGradient id="prodSalesGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#e11d48" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#e11d48" stopOpacity={0.02} />
+                    <linearGradient
+                      id="prodSalesGrad"
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
+                      <stop
+                        offset="5%"
+                        stopColor="#e11d48"
+                        stopOpacity={0.3}
+                      />
+                      <stop
+                        offset="95%"
+                        stopColor="#e11d48"
+                        stopOpacity={0.02}
+                      />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
@@ -252,6 +283,13 @@ export function ProductDetailModal({
             </div>
           </div>
 
+          {/* Video Winning (Penjualan Tertinggi & 7 Hari Terakhir) */}
+          <WinningVideosSection
+            product={product}
+            sourceTab="products"
+            onSendToStudio={onSendToStudio}
+          />
+
           {/* 4. Jumlah Affiliator Saat Ini + AI Classifier */}
           <div className="bg-slate-50 rounded-2xl border border-slate-200/80 p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -262,7 +300,7 @@ export function ProductDetailModal({
                 </h4>
               </div>
               <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">
-                AI Classifier: {product.aiClassifierLabel}
+                {product.aiClassifierLabel}
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2 text-center">
@@ -278,20 +316,20 @@ export function ProductDetailModal({
               </div>
               <div className="bg-white rounded-xl p-2 border border-slate-200">
                 <p className="text-[10px] text-slate-500">Non-AI</p>
-                <p className="text-sm font-bold text-slate-700">{nonAiAffCount}</p>
+                <p className="text-sm font-bold text-slate-700">
+                  {nonAiAffCount}
+                </p>
               </div>
             </div>
           </div>
 
           {/* 3. Daftar Top Kreator AI & Non-AI + Tombol Tandai Manual */}
           <div className="bg-slate-50 rounded-2xl border border-slate-200/80 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <UserCheck className="w-4 h-4 text-rose-600" />
-                <h4 className="text-xs font-bold text-slate-900">
-                  3. Top Kreator AI &amp; Non-AI (Bisa Tandai Manual)
-                </h4>
-              </div>
+            <div className="flex items-center gap-1.5">
+              <UserCheck className="w-4 h-4 text-rose-600" />
+              <h4 className="text-xs font-bold text-slate-900">
+                3. Top Kreator AI &amp; Non-AI (Bisa Tandai Manual)
+              </h4>
             </div>
 
             <div className="space-y-2">
@@ -302,9 +340,15 @@ export function ProductDetailModal({
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-xs font-bold text-slate-900 truncate">
+                      <a
+                        href={`https://www.tiktok.com/${c.handle}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs font-bold text-slate-900 hover:text-rose-600 truncate inline-flex items-center gap-1"
+                      >
                         {c.handle}
-                      </span>
+                        <ExternalLink className="w-2.5 h-2.5 opacity-60" />
+                      </a>
                       <span
                         className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${
                           c.isAi
@@ -325,7 +369,6 @@ export function ProductDetailModal({
                     type="button"
                     onClick={() => onToggleCreatorAi(c.key, !c.isAi)}
                     className="h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-200 text-[11px] font-semibold text-slate-700 flex items-center gap-1 shrink-0 cursor-pointer transition"
-                    title="Ubah klasifikasi manual AI / Non-AI"
                   >
                     <Tag className="w-3 h-3 text-rose-600" />
                     Tandai {c.isAi ? "Non-AI" : "AI"}
@@ -336,8 +379,8 @@ export function ProductDetailModal({
           </div>
         </div>
 
-        {/* 6. Sticky Footer CTA: Generate Konten di Lab Studio */}
-        <div className="p-3.5 border-t border-slate-200 bg-white flex items-center gap-2">
+        {/* 6. Sticky Footer CTA */}
+        <div className="p-3.5 border-t border-slate-200 bg-white rounded-b-3xl shrink-0">
           <button
             type="button"
             onClick={() =>

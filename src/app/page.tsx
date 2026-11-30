@@ -124,8 +124,8 @@ export default function HomePage() {
   }
 
   return (
-    <div className="min-h-dvh bg-slate-100 flex justify-center overflow-x-hidden">
-      <div className="w-full max-w-2xl min-h-dvh bg-slate-50 shadow-xl shadow-slate-900/5 border-x border-slate-200/70 flex flex-col overflow-x-hidden">
+    <div className="min-h-dvh overflow-y-auto bg-slate-100 flex justify-center">
+      <div className="w-full max-w-2xl min-h-dvh bg-slate-50 shadow-xl shadow-slate-900/5 border-x border-slate-200/70 flex flex-col">
         <AppHeader
           user={user}
           quota={quota}
@@ -134,13 +134,14 @@ export default function HomePage() {
           onLogout={handleLogout}
         />
 
-        <main className="flex-1 px-4 pt-4 pb-24">
+        <main className="flex-1 px-4 pt-4 pb-28">
           {activeTab === "products" && (
             <ProductsTab
               settings={settings}
               quota={quota}
               onQuotaChanged={refreshQuota}
               onSendToStudio={handleSendToStudio}
+              onGoSettings={() => setActiveTab("settings")}
             />
           )}
 
@@ -149,6 +150,7 @@ export default function HomePage() {
               settings={settings}
               onQuotaChanged={refreshQuota}
               onSendToStudio={handleSendToStudio}
+              onGoSettings={() => setActiveTab("settings")}
             />
           )}
 
@@ -156,6 +158,7 @@ export default function HomePage() {
             <AnalyzeTab
               settings={settings}
               onSendToStudio={handleSendToStudio}
+              onGoSettings={() => setActiveTab("settings")}
             />
           )}
 
