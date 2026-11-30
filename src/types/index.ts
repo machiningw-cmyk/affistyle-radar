@@ -33,10 +33,19 @@ export interface UserSession {
   loggedInAt: string;
 }
 
+export type KalodataHeaderMode =
+  | "access-key"
+  | "bearer"
+  | "x-api-key"
+  | "custom";
+
 export interface ApiSettings {
   activeTikTokProvider: TikTokDataProvider;
   dailyCacheEnabled: boolean;
   kalodataKey: string;
+  kalodataProductEndpoint: string;
+  kalodataHeaderMode: KalodataHeaderMode;
+  kalodataCustomHeaderName: string;
   echotikKey: string;
   fastmossKey: string;
   apifyKey: string;

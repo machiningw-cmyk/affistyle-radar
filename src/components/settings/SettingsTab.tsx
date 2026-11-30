@@ -6,15 +6,20 @@ import {
   ArrowUp,
   Bot,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Database,
   FileSpreadsheet,
   Film,
+  Loader2,
   Save,
   Send,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
+  Zap,
 } from "lucide-react";
 import type {
   AiProvider,
@@ -22,6 +27,7 @@ import type {
   AvatarProfile,
   CsvDataset,
   FalVideoModel,
+  KalodataHeaderMode,
   QuotaState,
   TikTokDataProvider,
   VideoEngine,
@@ -88,7 +94,60 @@ export function SettingsTab({
   const [draft, setDraft] = useState<ApiSettings>(settings);
   const [savedNotice, setSavedNotice] = useState(false);
   const [csvError, setCsvError] = useState("");
+  const [showKaloAdv, setShowKaloAdv] = useState(false);
+  const [testingLiveCall, setTestingLiveCall] = useState(false);
+  const [liveCallResult, setLiveCallResult] = useState<{
+    ok: boolean;
+    httpStatus?: number;
+    endpoint?: string;
+    rawSnippet?: string;
+    message: string;
+  } | null>(null);
   const csvInputRef = useRef<HTMLInputElement>(null);
+
+  async function handleTestOneRealCall() {
+    if (!draft.kalodataKey.trim()) {
+      setLiveCallResult({
+        ok: false,
+        message: "Isi Kalodata API Key terlebih dahulu sebelum Test 1 Call Asli.",
+      });
+      return;
+    }
+    setTestingLiveCall(true);
+    setLiveCallResult(null);
+    try {
+      const res = await fetch("/api/tiktok-sync", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-tiktok-api-key": draft.kalodataKey.trim(),
+        },
+        body: JSON.stringify({
+          type: "products",
+          provider: "kalodata",
+          kalodataProductEndpoint: draft.kalodataProductEndpoint,
+          kalodataHeaderMode: draft.kalodataHeaderMode,
+          kalodataCustomHeaderName: draft.kalodataCustomHeaderName,
+          testOnly: true,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok: boolean;
+        httpStatus?: number;
+        endpoint?: string;
+        rawSnippet?: string;
+        message: string;
+      };
+      setLiveCallResult(data);
+    } catch (err) {
+      setLiveCallResult({
+        ok: false,
+        message: `Gagal memanggil /api/tiktok-sync: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    } finally {
+      setTestingLiveCall(false);
+    }
+  }
 
   function patch(partial: Partial<ApiSettings>) {
     const next = { ...draft, ...partial };
@@ -241,14 +300,141 @@ export function SettingsTab({
         <div className="space-y-3">
           <ApiKeyField
             id="key-kalodata"
-            label="Kalodata API Key"
+            label="Kalodata API Key (OpenAPI POST)"
             badge="Default"
             badgeTone="rose"
-            placeholder="Masukkan Kalodata API Key..."
+            placeholder="Masukkan Kalodata Access Key..."
             value={draft.kalodataKey}
             onChange={(kalodataKey) => patch({ kalodataKey })}
             provider="kalodata"
           />
+
+          {/* Tombol Test 1 Call Asli + Pengaturan Lanjutan (Opsional) */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setShowKaloAdv((v) => !v)}
+              className="text-[11px] font-semibold text-slate-600 hover:text-rose-600 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              Pengaturan Lanjutan (Opsional)
+              {showKaloAdv ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={testingLiveCall}
+              onClick={handleTestOneRealCall}
+              className="h-8 px-3 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[11px] font-bold text-rose-700 inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer transition"
+            >
+              {testingLiveCall ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Zap className="w-3.5 h-3.5" />
+              )}
+              {testingLiveCall ? "Mengirim 1 Call..." : "Test 1 Call Asli"}
+            </button>
+          </div>
+
+          {showKaloAdv && (
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div>
+                <label
+                  htmlFor="kalodata-endpoint"
+                  className="block text-[11px] font-semibold text-slate-700 mb-1"
+                >
+                  Custom Endpoint URL Product Ranking (POST)
+                </label>
+                <input
+                  id="kalodata-endpoint"
+                  type="url"
+                  value={draft.kalodataProductEndpoint}
+                  onChange={(e) =>
+                    patch({ kalodataProductEndpoint: e.target.value })
+                  }
+                  placeholder="https://www.kalodata.com/openapi/v1/tiktok/product/list"
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-[11px] font-mono text-slate-800 focus:outline-none focus:border-rose-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label
+                    htmlFor="kalodata-header-mode"
+                    className="block text-[11px] font-semibold text-slate-700 mb-1"
+                  >
+                    Nama Header Key
+                  </label>
+                  <select
+                    id="kalodata-header-mode"
+                    value={draft.kalodataHeaderMode}
+                    onChange={(e) =>
+                      patch({
+                        kalodataHeaderMode: e.target.value as KalodataHeaderMode,
+                      })
+                    }
+                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-rose-500"
+                  >
+                    <option value="access-key">Access-Key (Kalodata Default)</option>
+                    <option value="bearer">Authorization: Bearer</option>
+                    <option value="x-api-key">X-API-Key</option>
+                    <option value="custom">Custom Header Name</option>
+                  </select>
+                </div>
+
+                {draft.kalodataHeaderMode === "custom" && (
+                  <div>
+                    <label
+                      htmlFor="kalodata-custom-header"
+                      className="block text-[11px] font-semibold text-slate-700 mb-1"
+                    >
+                      Nama Header Custom
+                    </label>
+                    <input
+                      id="kalodata-custom-header"
+                      type="text"
+                      value={draft.kalodataCustomHeaderName}
+                      onChange={(e) =>
+                        patch({ kalodataCustomHeaderName: e.target.value })
+                      }
+                      placeholder="Contoh: x-kalodata-key"
+                      className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-rose-500"
+                    />
+                  </div>
+                )}
+              </div>
+              <p className="text-[10px] text-slate-500">
+                Cocokkan URL &amp; nama header sesuai dokumen di Kalodata Open
+                Center tanpa perlu edit kode ulang.
+              </p>
+            </div>
+          )}
+
+          {liveCallResult && (
+            <div
+              className={`p-3 rounded-xl border text-[11px] space-y-1.5 ${
+                liveCallResult.ok
+                  ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                  : "bg-rose-50 border-rose-200 text-rose-800"
+              }`}
+            >
+              <p className="font-bold">
+                {liveCallResult.httpStatus !== undefined
+                  ? `HTTP ${liveCallResult.httpStatus}`
+                  : "Hasil Test 1 Call"}{" "}
+                — {liveCallResult.message}
+              </p>
+              {liveCallResult.rawSnippet && (
+                <pre className="text-[10px] font-mono bg-white/90 border border-slate-200 rounded-lg p-2 overflow-x-auto whitespace-pre-wrap break-all text-slate-700 max-h-36 overflow-y-auto">
+                  {liveCallResult.rawSnippet}
+                </pre>
+              )}
+            </div>
+          )}
           <ApiKeyField
             id="key-echotik"
             label="EchoTik API Key"

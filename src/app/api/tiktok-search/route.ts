@@ -1,20 +1,44 @@
 import { NextResponse } from "next/server";
-import type { TikTokDataProvider } from "@/types";
+import type { KalodataHeaderMode, TikTokDataProvider } from "@/types";
 
 interface SearchRequestBody {
   mode: "product" | "creator";
   query: string;
   provider?: TikTokDataProvider;
+  kalodataProductEndpoint?: string;
+  kalodataHeaderMode?: KalodataHeaderMode;
+  kalodataCustomHeaderName?: string;
 }
 
 function isTikTokProductId(q: string): boolean {
   return /^\d{10,22}$/.test(q.trim());
 }
 
+function buildKalodataHeaders(
+  apiKey: string,
+  mode: KalodataHeaderMode = "access-key",
+  customHeaderName = ""
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (mode === "bearer") {
+    headers["Authorization"] = `Bearer ${apiKey}`;
+  } else if (mode === "x-api-key") {
+    headers["X-API-Key"] = apiKey;
+  } else if (mode === "custom" && customHeaderName.trim()) {
+    headers[customHeaderName.trim()] = apiKey;
+  } else {
+    headers["Access-Key"] = apiKey;
+  }
+  return headers;
+}
+
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
-  timeoutMs = 8000
+  timeoutMs = 10000
 ): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -25,11 +49,6 @@ async function fetchWithTimeout(
   }
 }
 
-/**
- * Live API search route (/api/tiktok-search) for Analisa Mandiri.
- * Auto-detects long numeric TikTok Product IDs vs product title keyword searches,
- * and supports creator handle/name searches via the active provider in Settings.
- */
 export async function POST(request: Request) {
   try {
     const body = (await request.json().catch(() => ({}))) as SearchRequestBody;
@@ -40,7 +59,11 @@ export async function POST(request: Request) {
 
     if (!query) {
       return NextResponse.json(
-        { ok: false, errorCode: "EMPTY_QUERY", message: "Masukkan kata kunci, ID Produk, atau @username kreator." },
+        {
+          ok: false,
+          errorCode: "EMPTY_QUERY",
+          message: "Masukkan kata kunci, ID Produk, atau @username kreator.",
+        },
         { status: 400 }
       );
     }
@@ -65,96 +88,148 @@ export async function POST(request: Request) {
       });
     }
 
-    // Build provider-specific live search URL
     let targetUrl = "";
-    const enc = encodeURIComponent(query);
-    if (provider === "kalodata") {
-      targetUrl =
-        searchKind === "product_id"
-          ? `https://api.kalodata.com/v1/product/detail?product_id=${enc}`
-          : searchKind === "product_keyword"
-            ? `https://api.kalodata.com/v1/product/search?keyword=${enc}&limit=8`
-            : `https://api.kalodata.com/v1/creator/search?keyword=${enc}&limit=8`;
-    } else if (provider === "echotik") {
-      targetUrl =
-        searchKind === "product_id"
-          ? `https://open.echotik.live/api/v1/products/${enc}`
-          : searchKind === "product_keyword"
-            ? `https://open.echotik.live/api/v1/products/search?q=${enc}&limit=8`
-            : `https://open.echotik.live/api/v1/creators/search?q=${enc}&limit=8`;
-    } else if (provider === "fastmoss") {
-      targetUrl =
-        searchKind === "product_id"
-          ? `https://api.fastmoss.com/v1/product/detail?id=${enc}`
-          : searchKind === "product_keyword"
-            ? `https://api.fastmoss.com/v1/product/search?keyword=${enc}&limit=8`
-            : `https://api.fastmoss.com/v1/creator/search?keyword=${enc}&limit=8`;
-    } else {
-      targetUrl = `https://api.apify.com/v2/users/me?token=${encodeURIComponent(apiKey)}`;
-    }
+    let init: RequestInit = {};
 
-    try {
-      const res = await fetchWithTimeout(targetUrl, {
+    if (provider === "kalodata") {
+      const baseOrigin = "https://www.kalodata.com/openapi/v1/tiktok";
+      targetUrl =
+        searchKind === "product_id"
+          ? `${baseOrigin}/product/detail`
+          : searchKind === "product_keyword"
+            ? (body.kalodataProductEndpoint || "").trim() ||
+              `${baseOrigin}/product/list`
+            : `${baseOrigin}/creator/list`;
+
+      const endDate = new Date().toISOString().slice(0, 10);
+      const start = new Date();
+      start.setDate(start.getDate() - 30);
+      const startDate = start.toISOString().slice(0, 10);
+
+      const payload =
+        searchKind === "product_id"
+          ? { country: "ID", productId: query, startDate, endDate }
+          : searchKind === "product_keyword"
+            ? {
+                country: "ID",
+                keyword: query,
+                startDate,
+                endDate,
+                pageNo: 1,
+                pageSize: 8,
+              }
+            : {
+                country: "ID",
+                keyword: query.replace(/^@/, ""),
+                startDate,
+                endDate,
+                pageNo: 1,
+                pageSize: 8,
+              };
+
+      init = {
+        method: "POST",
+        headers: buildKalodataHeaders(
+          apiKey,
+          body.kalodataHeaderMode,
+          body.kalodataCustomHeaderName
+        ),
+        body: JSON.stringify(payload),
+      };
+    } else {
+      const enc = encodeURIComponent(query);
+      if (provider === "echotik") {
+        targetUrl =
+          searchKind === "product_id"
+            ? `https://open.echotik.live/api/v1/products/${enc}`
+            : searchKind === "product_keyword"
+              ? `https://open.echotik.live/api/v1/products/search?q=${enc}&limit=8`
+              : `https://open.echotik.live/api/v1/creators/search?q=${enc}&limit=8`;
+      } else if (provider === "fastmoss") {
+        targetUrl =
+          searchKind === "product_id"
+            ? `https://api.fastmoss.com/v1/product/detail?id=${enc}`
+            : searchKind === "product_keyword"
+              ? `https://api.fastmoss.com/v1/product/search?keyword=${enc}&limit=8`
+              : `https://api.fastmoss.com/v1/creator/search?keyword=${enc}&limit=8`;
+      } else {
+        targetUrl = `https://api.apify.com/v2/users/me?token=${encodeURIComponent(apiKey)}`;
+      }
+      init = {
         method: "GET",
         headers: {
           Accept: "application/json",
           Authorization: `Bearer ${apiKey}`,
-          "x-api-key": apiKey,
+          "X-API-Key": apiKey,
         },
-      });
+      };
+    }
 
-      if (res.status === 401 || res.status === 403) {
-        return NextResponse.json({
-          ok: false,
-          usedLocalFallback: true,
-          searchKind,
-          errorCode: "INVALID_API_KEY",
-          message: `API Key ${provider.toUpperCase()} ditolak (HTTP ${res.status}). Periksa key di Settings.`,
-        });
-      }
-
-      if (res.status === 429) {
-        return NextResponse.json({
-          ok: false,
-          usedLocalFallback: true,
-          searchKind,
-          errorCode: "QUOTA_EXCEEDED",
-          message: `Kuota API ${provider.toUpperCase()} habis (HTTP 429). Ganti penyedia cadangan di Settings.`,
-        });
+    try {
+      const res = await fetchWithTimeout(targetUrl, init);
+      const rawText = await res.text();
+      let raw: unknown = null;
+      try {
+        raw = JSON.parse(rawText);
+      } catch {
+        raw = null;
       }
 
       if (!res.ok) {
+        const snippet = rawText.replace(/\s+/g, " ").trim().slice(0, 320);
         return NextResponse.json({
           ok: false,
           usedLocalFallback: true,
+          httpStatus: res.status,
+          endpoint: targetUrl,
           searchKind,
-          errorCode: "UPSTREAM_ERROR",
-          message: `Live Search ${provider.toUpperCase()} mengembalikan HTTP ${res.status}. Menampilkan hasil fuzzy search lokal/CSV.`,
+          message: `HTTP ${res.status} dari ${targetUrl} — Balasan asli: ${snippet || "(body kosong)"}`,
         });
       }
 
-      const raw = (await res.json().catch(() => null)) as
-        | { data?: unknown; items?: unknown[]; list?: unknown[] }
-        | null;
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        const obj = raw as Record<string, unknown>;
+        if (
+          obj.success === false ||
+          (typeof obj.code === "number" && obj.code !== 0 && obj.code !== 200)
+        ) {
+          const snippet = rawText.replace(/\s+/g, " ").trim().slice(0, 320);
+          return NextResponse.json({
+            ok: false,
+            usedLocalFallback: true,
+            httpStatus: res.status,
+            endpoint: targetUrl,
+            searchKind,
+            message: `HTTP ${res.status} (API Error) dari ${targetUrl} — Balasan asli: ${snippet}`,
+          });
+        }
+      }
 
       return NextResponse.json({
         ok: true,
+        httpStatus: res.status,
         source: provider,
         searchKind,
         raw,
       });
-    } catch {
+    } catch (err) {
+      const detail =
+        err instanceof Error
+          ? `${err.name}: ${err.message}${err.cause ? ` (${String(err.cause)})` : ""}`
+          : String(err);
       return NextResponse.json({
         ok: false,
         usedLocalFallback: true,
+        httpStatus: 0,
+        endpoint: targetUrl,
         searchKind,
-        errorCode: "NETWORK_ERROR",
-        message: `Endpoint Live Search ${provider.toUpperCase()} tidak terjangkau. Menampilkan fuzzy search lokal/CSV.`,
+        message: `Network Error ke ${targetUrl} — ${detail}`,
       });
     }
-  } catch {
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
     return NextResponse.json(
-      { ok: false, errorCode: "SERVER_ERROR", message: "Gagal memproses pencarian." },
+      { ok: false, message: `Server Error /api/tiktok-search: ${detail}` },
       { status: 500 }
     );
   }

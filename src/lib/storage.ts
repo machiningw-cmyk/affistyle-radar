@@ -10,6 +10,10 @@ export const DEFAULT_API_SETTINGS: ApiSettings = {
   activeTikTokProvider: "kalodata",
   dailyCacheEnabled: true,
   kalodataKey: "",
+  kalodataProductEndpoint:
+    "https://www.kalodata.com/openapi/v1/tiktok/product/list",
+  kalodataHeaderMode: "access-key",
+  kalodataCustomHeaderName: "",
   echotikKey: "",
   fastmossKey: "",
   apifyKey: "",

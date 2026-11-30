@@ -267,6 +267,9 @@ export async function syncProductsLive(settings: ApiSettings): Promise<{
     body: JSON.stringify({
       type: "products",
       provider: settings.activeTikTokProvider,
+      kalodataProductEndpoint: settings.kalodataProductEndpoint,
+      kalodataHeaderMode: settings.kalodataHeaderMode,
+      kalodataCustomHeaderName: settings.kalodataCustomHeaderName,
     }),
   });
 
@@ -376,6 +379,9 @@ export async function syncCreatorsLive(settings: ApiSettings): Promise<{
     body: JSON.stringify({
       type: "creators",
       provider: settings.activeTikTokProvider,
+      kalodataProductEndpoint: settings.kalodataProductEndpoint,
+      kalodataHeaderMode: settings.kalodataHeaderMode,
+      kalodataCustomHeaderName: settings.kalodataCustomHeaderName,
     }),
   });
 
@@ -590,6 +596,9 @@ export async function searchManualAnalysis(
         mode,
         query,
         provider: settings.activeTikTokProvider,
+        kalodataProductEndpoint: settings.kalodataProductEndpoint,
+        kalodataHeaderMode: settings.kalodataHeaderMode,
+        kalodataCustomHeaderName: settings.kalodataCustomHeaderName,
       }),
     });
     const data = (await res.json().catch(() => null)) as {

@@ -1,41 +1,55 @@
 import { NextResponse } from "next/server";
-import type { TikTokDataProvider } from "@/types";
+import type { KalodataHeaderMode, TikTokDataProvider } from "@/types";
 
 interface SyncRequestBody {
   type?: "products" | "creators";
   provider?: TikTokDataProvider;
+  kalodataProductEndpoint?: string;
+  kalodataHeaderMode?: KalodataHeaderMode;
+  kalodataCustomHeaderName?: string;
+  testOnly?: boolean;
 }
 
-const PROVIDER_ENDPOINTS: Record<
-  Exclude<TikTokDataProvider, "csv">,
-  { name: string; productsUrl: string; creatorsUrl: string }
-> = {
-  kalodata: {
-    name: "Kalodata",
-    productsUrl: "https://api.kalodata.com/v1/product/rank?category=womenswear&period=1d&channel=video&exclude_preorder=true&limit=50",
-    creatorsUrl: "https://api.kalodata.com/v1/creator/rank?category=womenswear&period=30d&sort=commission&limit=20",
-  },
-  echotik: {
-    name: "EchoTik",
-    productsUrl: "https://open.echotik.live/api/v1/products/ranking?category=womens_fashion&range=1d&non_live=true&limit=50",
-    creatorsUrl: "https://open.echotik.live/api/v1/creators/ranking?category=womens_fashion&range=30d&limit=20",
-  },
-  fastmoss: {
-    name: "FastMoss",
-    productsUrl: "https://api.fastmoss.com/v1/product/top?category=womenswear&days=1&source=video&limit=50",
-    creatorsUrl: "https://api.fastmoss.com/v1/creator/top?category=womenswear&days=30&limit=20",
-  },
-  apify: {
-    name: "Apify",
-    productsUrl: "https://api.apify.com/v2/users/me",
-    creatorsUrl: "https://api.apify.com/v2/users/me",
-  },
-};
+const DEFAULT_KALODATA_PRODUCT_URL =
+  "https://www.kalodata.com/openapi/v1/tiktok/product/list";
+const DEFAULT_KALODATA_CREATOR_URL =
+  "https://www.kalodata.com/openapi/v1/tiktok/creator/list";
+
+function buildKalodataHeaders(
+  apiKey: string,
+  mode: KalodataHeaderMode = "access-key",
+  customHeaderName = ""
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (mode === "bearer") {
+    headers["Authorization"] = `Bearer ${apiKey}`;
+  } else if (mode === "x-api-key") {
+    headers["X-API-Key"] = apiKey;
+  } else if (mode === "custom" && customHeaderName.trim()) {
+    headers[customHeaderName.trim()] = apiKey;
+  } else {
+    headers["Access-Key"] = apiKey;
+  }
+  return headers;
+}
+
+function getDateRange(daysBack: number): { startDate: string; endDate: string } {
+  const end = new Date();
+  const start = new Date();
+  start.setDate(end.getDate() - daysBack);
+  return {
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  };
+}
 
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
-  timeoutMs = 8000
+  timeoutMs = 10000
 ): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -46,10 +60,11 @@ async function fetchWithTimeout(
   }
 }
 
-/**
- * Server-side TikTok data connector (/api/tiktok-sync) to prevent browser CORS.
- * NEVER silently returns demo data when API key is missing, invalid, or quota exhausted.
- */
+function formatRawError(status: number, bodyText: string, endpoint: string): string {
+  const snippet = bodyText.replace(/\s+/g, " ").trim().slice(0, 320);
+  return `HTTP ${status} dari ${endpoint} — Balasan server: ${snippet || "(body kosong)"}`;
+}
+
 export async function POST(request: Request) {
   try {
     const body = (await request.json().catch(() => ({}))) as SyncRequestBody;
@@ -68,124 +83,206 @@ export async function POST(request: Request) {
       );
     }
 
-    const cfg = PROVIDER_ENDPOINTS[provider] || PROVIDER_ENDPOINTS.kalodata;
-
     if (!apiKey) {
       return NextResponse.json(
         {
           ok: false,
           errorCode: "MISSING_API_KEY",
-          message: `API Key ${cfg.name} belum diisi di tab Settings. Isi API Key atau gunakan Upload CSV untuk menarik data asli TikTok.`,
+          message: `API Key ${provider.toUpperCase()} belum diisi di tab Settings.`,
         },
         { status: 400 }
       );
     }
 
-    const targetUrl =
-      provider === "apify"
-        ? `${cfg.productsUrl}?token=${encodeURIComponent(apiKey)}`
-        : type === "creators"
-          ? cfg.creatorsUrl
-          : cfg.productsUrl;
+    let targetUrl = "";
+    let init: RequestInit = {};
+
+    if (provider === "kalodata") {
+      const customUrl = (body.kalodataProductEndpoint || "").trim();
+      targetUrl =
+        type === "creators"
+          ? DEFAULT_KALODATA_CREATOR_URL
+          : customUrl || DEFAULT_KALODATA_PRODUCT_URL;
+
+      const { startDate, endDate } = getDateRange(type === "creators" ? 30 : 1);
+      const payload =
+        type === "creators"
+          ? {
+              country: "ID",
+              startDate,
+              endDate,
+              pageNo: 1,
+              pageSize: body.testOnly ? 1 : 20,
+              sortBy: "revenue",
+              sortOrder: "desc",
+            }
+          : {
+              country: "ID",
+              startDate,
+              endDate,
+              pageNo: 1,
+              pageSize: body.testOnly ? 1 : 50,
+              channel: "video",
+              excludePreOrder: true,
+              sortBy: "revenue",
+              sortOrder: "desc",
+            };
+
+      init = {
+        method: "POST",
+        headers: buildKalodataHeaders(
+          apiKey,
+          body.kalodataHeaderMode,
+          body.kalodataCustomHeaderName
+        ),
+        body: JSON.stringify(payload),
+      };
+    } else if (provider === "echotik") {
+      targetUrl =
+        type === "creators"
+          ? "https://open.echotik.live/api/v1/creators/ranking?category=womens_fashion&range=30d&limit=20"
+          : "https://open.echotik.live/api/v1/products/ranking?category=womens_fashion&range=1d&non_live=true&limit=50";
+      init = {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${apiKey}`,
+          "X-API-Key": apiKey,
+        },
+      };
+    } else if (provider === "fastmoss") {
+      targetUrl =
+        type === "creators"
+          ? "https://api.fastmoss.com/v1/creator/top?category=womenswear&days=30&limit=20"
+          : "https://api.fastmoss.com/v1/product/top?category=womenswear&days=1&source=video&limit=50";
+      init = {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${apiKey}`,
+          "X-API-Key": apiKey,
+        },
+      };
+    } else {
+      targetUrl = `https://api.apify.com/v2/users/me?token=${encodeURIComponent(apiKey)}`;
+      init = { method: "GET", headers: { Accept: "application/json" } };
+    }
 
     try {
-      const res = await fetchWithTimeout(targetUrl, {
-        method: "GET",
-        headers:
-          provider === "apify"
-            ? { Accept: "application/json" }
-            : {
-                Accept: "application/json",
-                Authorization: `Bearer ${apiKey}`,
-                "x-api-key": apiKey,
-              },
-      });
-
-      if (res.status === 401 || res.status === 403) {
-        return NextResponse.json(
-          {
-            ok: false,
-            errorCode: "INVALID_API_KEY",
-            message: `API Key ${cfg.name} ditolak (HTTP ${res.status}). Periksa kembali key Anda di tab Settings.`,
-          },
-          { status: 401 }
-        );
+      const res = await fetchWithTimeout(targetUrl, init);
+      const rawText = await res.text();
+      let parsed: Record<string, unknown> | unknown[] | null = null;
+      try {
+        parsed = JSON.parse(rawText) as Record<string, unknown> | unknown[];
+      } catch {
+        parsed = null;
       }
 
-      if (res.status === 429) {
-        return NextResponse.json(
-          {
-            ok: false,
-            errorCode: "QUOTA_EXCEEDED",
-            message: `Kuota API ${cfg.name} habis (HTTP 429). Ganti ke penyedia cadangan (EchoTik / FastMoss / Upload CSV) di tab Settings.`,
-          },
-          { status: 429 }
-        );
+      if (body.testOnly) {
+        return NextResponse.json({
+          ok: res.ok,
+          httpStatus: res.status,
+          endpoint: targetUrl,
+          rawSnippet: rawText.slice(0, 600) || "(body kosong)",
+          message: res.ok
+            ? `HTTP ${res.status} OK dari ${targetUrl}`
+            : formatRawError(res.status, rawText, targetUrl),
+        });
       }
 
       if (!res.ok) {
         return NextResponse.json(
           {
             ok: false,
-            errorCode: "UPSTREAM_ERROR",
-            message: `Server ${cfg.name} mengembalikan HTTP ${res.status}. Pastikan paket API Anda mendukung akses endpoint ${type}, atau unggah file CSV dari ${cfg.name} di Settings.`,
+            httpStatus: res.status,
+            endpoint: targetUrl,
+            rawSnippet: rawText.slice(0, 500),
+            message: formatRawError(res.status, rawText, targetUrl),
           },
-          { status: 502 }
+          { status: res.status }
         );
       }
 
-      const raw = (await res.json().catch(() => null)) as
-        | { data?: unknown[]; items?: unknown[]; list?: unknown[] }
-        | unknown[]
-        | null;
+      // Check API-level error inside HTTP 200 JSON (common in Kalodata OpenAPI: { code != 0 / success: false })
+      if (parsed && !Array.isArray(parsed)) {
+        const apiSuccess = parsed.success;
+        const apiCode = parsed.code;
+        if (
+          apiSuccess === false ||
+          (typeof apiCode === "number" && apiCode !== 0 && apiCode !== 200) ||
+          (typeof apiCode === "string" &&
+            apiCode !== "0" &&
+            apiCode !== "200" &&
+            apiCode.toUpperCase() !== "OK")
+        ) {
+          return NextResponse.json(
+            {
+              ok: false,
+              httpStatus: res.status,
+              endpoint: targetUrl,
+              rawSnippet: rawText.slice(0, 500),
+              message: formatRawError(res.status, rawText, targetUrl),
+            },
+            { status: 400 }
+          );
+        }
+      }
 
-      const list = Array.isArray(raw)
-        ? raw
-        : Array.isArray(raw?.data)
-          ? raw.data
-          : Array.isArray(raw?.items)
-            ? raw.items
-            : Array.isArray(raw?.list)
-              ? raw.list
-              : [];
+      const dataObj =
+        parsed && !Array.isArray(parsed)
+          ? (parsed.data as Record<string, unknown> | unknown[] | undefined)
+          : undefined;
+
+      const list = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(dataObj)
+          ? dataObj
+          : dataObj &&
+              typeof dataObj === "object" &&
+              Array.isArray((dataObj as Record<string, unknown>).list)
+            ? ((dataObj as Record<string, unknown>).list as unknown[])
+            : parsed && !Array.isArray(parsed) && Array.isArray(parsed.list)
+              ? (parsed.list as unknown[])
+              : parsed && !Array.isArray(parsed) && Array.isArray(parsed.items)
+                ? (parsed.items as unknown[])
+                : [];
 
       if (list.length === 0) {
-        return NextResponse.json(
-          {
-            ok: false,
-            errorCode: "EMPTY_UPSTREAM",
-            message: `Koneksi ke ${cfg.name} berhasil, tetapi tidak ada daftar ${type} yang dikembalikan. Coba gunakan Upload CSV ekspor ${cfg.name} di Settings.`,
-          },
-          { status: 200 }
-        );
+        return NextResponse.json({
+          ok: false,
+          httpStatus: res.status,
+          endpoint: targetUrl,
+          rawSnippet: rawText.slice(0, 500),
+          message: `HTTP ${res.status} dari ${targetUrl}, tetapi array data kosong. Balasan asli: ${rawText.slice(0, 280)}`,
+        });
       }
 
       return NextResponse.json({
         ok: true,
+        httpStatus: res.status,
         source: provider,
         syncedAt: new Date().toISOString(),
         rawItems: list,
       });
     } catch (err) {
-      const isTimeout = err instanceof Error && err.name === "AbortError";
+      const detail =
+        err instanceof Error
+          ? `${err.name}: ${err.message}${err.cause ? ` (${String(err.cause)})` : ""}`
+          : String(err);
       return NextResponse.json(
         {
           ok: false,
-          errorCode: isTimeout ? "TIMEOUT" : "NETWORK_ERROR",
-          message: isTimeout
-            ? `Koneksi ke server ${cfg.name} timeout (>8 detik). Coba lagi atau pakai Upload CSV.`
-            : `Tidak dapat menjangkau endpoint API ${cfg.name}. Pastikan API key & endpoint aktif, atau gunakan fitur Upload CSV di tab Settings.`,
+          httpStatus: 0,
+          endpoint: targetUrl,
+          message: `Network Error ke ${targetUrl} — ${detail}`,
         },
         { status: 502 }
       );
     }
-  } catch {
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
     return NextResponse.json(
-      {
-        ok: false,
-        errorCode: "SERVER_ERROR",
-        message: "Terjadi kesalahan internal saat menghubungi /api/tiktok-sync.",
-      },
+      { ok: false, message: `Server Error /api/tiktok-sync: ${detail}` },
       { status: 500 }
     );
   }
