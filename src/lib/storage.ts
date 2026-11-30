@@ -12,7 +12,7 @@ export const DEFAULT_API_SETTINGS: ApiSettings = {
   kalodataKey: "",
   kalodataProductEndpoint:
     "https://www.kalodata.com/openapi/v1/tiktok/product/rank",
-  kalodataHeaderMode: "access-key",
+  kalodataHeaderMode: "secret-key",
   kalodataCustomHeaderName: "",
   echotikKey: "",
   fastmossKey: "",

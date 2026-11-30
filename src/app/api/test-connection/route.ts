@@ -143,7 +143,7 @@ export async function POST(request: Request) {
           url: KALODATA_ENDPOINTS.CREDIT_BALANCE,
           method: "GET",
           apiKey,
-          headerMode: body.kalodataHeaderMode || "access-key",
+          headerMode: body.kalodataHeaderMode || "secret-key",
           customHeaderName: body.kalodataCustomHeaderName || "",
           timeoutMs: 8000,
         });

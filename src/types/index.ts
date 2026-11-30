@@ -34,6 +34,7 @@ export interface UserSession {
 }
 
 export type KalodataHeaderMode =
+  | "secret-key"
   | "access-key"
   | "bearer"
   | "x-api-key"

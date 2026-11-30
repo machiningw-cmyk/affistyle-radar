@@ -11,7 +11,7 @@ export const KALODATA_ENDPOINTS = {
 
 export function buildKalodataHeaders(
   apiKey: string,
-  mode: KalodataHeaderMode = "access-key",
+  mode: KalodataHeaderMode = "secret-key",
   customHeaderName = ""
 ): Record<string, string> {
   const headers: Record<string, string> = {
@@ -22,10 +22,12 @@ export function buildKalodataHeaders(
     headers["Authorization"] = `Bearer ${apiKey}`;
   } else if (mode === "x-api-key") {
     headers["X-API-Key"] = apiKey;
+  } else if (mode === "access-key") {
+    headers["Access-Key"] = apiKey;
   } else if (mode === "custom" && customHeaderName.trim()) {
     headers[customHeaderName.trim()] = apiKey;
   } else {
-    headers["Access-Key"] = apiKey;
+    headers["secret-key"] = apiKey;
   }
   return headers;
 }

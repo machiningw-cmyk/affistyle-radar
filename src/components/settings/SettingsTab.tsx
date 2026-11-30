@@ -384,7 +384,8 @@ export function SettingsTab({
                     }
                     className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-rose-500"
                   >
-                    <option value="access-key">Access-Key (Kalodata Default)</option>
+                    <option value="secret-key">secret-key (Kalodata Default)</option>
+                    <option value="access-key">Access-Key</option>
                     <option value="bearer">Authorization: Bearer</option>
                     <option value="x-api-key">X-API-Key</option>
                     <option value="custom">Custom Header Name</option>
