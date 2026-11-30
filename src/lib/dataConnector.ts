@@ -42,6 +42,39 @@ function getActiveTikTokKey(settings: ApiSettings): string {
   }
 }
 
+function mapKalodataVideoToWinning(
+  row: Record<string, unknown>,
+  idx: number,
+  unitPrice: number
+) {
+  const videoId = String(row.video_id || row.id || `vid-${idx + 1}`);
+  const rawHandle = String(
+    row.belonged_creator_handle || row.creator_handle || row.handle || "@kreator"
+  );
+  const handle = rawHandle.startsWith("@") ? rawHandle : `@${rawHandle}`;
+  const revenue = parseNumber(String(row.revenue || ""), 0);
+  const soldCount =
+    parseNumber(String(row.sales_volumn || row.sales || ""), 0) ||
+    (unitPrice > 0 ? Math.max(1, Math.round(revenue / unitPrice)) : 0);
+  const aiFlag = row.ai_video;
+  const isAi =
+    aiFlag === 1 || aiFlag === "1" || aiFlag === true || aiFlag === "true";
+
+  return {
+    id: videoId,
+    creatorHandle: handle,
+    creatorName: String(row.belonged_creator_name || handle),
+    isAi,
+    soldCount,
+    gmvRp: revenue,
+    hookSummary: String(
+      row.video_title || row.title || "Video produk terlaris di TikTok Shop"
+    ),
+    postedDate: String(row.publish_date || row.create_time || "Terbaru"),
+    tiktokVideoUrl: `https://www.tiktok.com/${handle}/video/${videoId}`,
+  };
+}
+
 function mapRawRowToProduct(
   row: Record<string, unknown>,
   idx: number,
@@ -53,6 +86,7 @@ function mapRawRowToProduct(
   });
 
   const name =
+    lowerMap["product_name"] ||
     lowerMap["product name"] ||
     lowerMap["nama produk"] ||
     lowerMap["product_title"] ||
@@ -72,36 +106,47 @@ function mapRawRowToProduct(
   if (
     tags.includes("pre-order") ||
     tags.includes("preorder") ||
-    tags.includes("[po]")
+    tags.includes("[po]") ||
+    /\bpo\b/.test(tags)
   ) {
     return null;
   }
 
   const template = baseMock[idx % baseMock.length];
   const price = parseNumber(
-    lowerMap["price"] || lowerMap["harga"] || lowerMap["unit_price"],
+    lowerMap["unit_price"] || lowerMap["price"] || lowerMap["harga"],
     template.price
   );
-  const commRate = parseNumber(
-    lowerMap["commission"] ||
-      lowerMap["komisi"] ||
-      lowerMap["commission_rate"],
+
+  // Kalodata commission_rate can be decimal (0.15) or percent (15)
+  const rawComm = parseNumber(
+    lowerMap["commission_rate"] || lowerMap["commission"] || lowerMap["komisi"],
     template.commissionRate
   );
+  const commRate = rawComm > 0 && rawComm <= 1 ? Math.round(rawComm * 100) : rawComm;
+
+  // Notice exact Kalodata spelling: sales_volumn
   const sold1d = parseNumber(
-    lowerMap["sales"] ||
+    lowerMap["sales_volumn"] ||
+      lowerMap["sales_volume"] ||
+      lowerMap["sales"] ||
       lowerMap["sold"] ||
       lowerMap["terjual"] ||
       lowerMap["item_sold"],
     template.sold1d
   );
-  const gmv1d = parseNumber(
-    lowerMap["gmv"] || lowerMap["revenue"],
+
+  const videoRev = parseNumber(lowerMap["video_revenue"], 0);
+  const showcaseRev = parseNumber(lowerMap["showcase_revenue"], 0);
+  const totalRev = parseNumber(
+    lowerMap["revenue"] || lowerMap["gmv"],
     sold1d * price
   );
+  const gmv1d = videoRev + showcaseRev > 0 ? videoRev + showcaseRev : totalRev;
+
   const productId =
-    lowerMap["product id"] ||
     lowerMap["product_id"] ||
+    lowerMap["product id"] ||
     lowerMap["id"] ||
     `173274729332229${String(1001 + idx)}`;
 
@@ -120,8 +165,9 @@ function mapRawRowToProduct(
     rank: idx + 1,
     name,
     shopName:
-      lowerMap["shop"] ||
+      lowerMap["seller_name"] ||
       lowerMap["shop_name"] ||
+      lowerMap["shop"] ||
       lowerMap["toko"] ||
       template.shopName,
     tiktokProductUrl,
@@ -584,6 +630,8 @@ export async function searchManualAnalysis(
   const apiKey = getActiveTikTokKey(settings);
   let warningMessage: string | undefined;
   let source: DataSourceType = "simulation";
+  let liveMappedProducts: ProductItem[] = [];
+  let liveDetailProduct: ProductItem | null = null;
 
   try {
     const res = await fetch("/api/tiktok-search", {
@@ -605,6 +653,10 @@ export async function searchManualAnalysis(
       ok?: boolean;
       source?: DataSourceType;
       message?: string;
+      detail?: Record<string, unknown> | null;
+      rawItems?: Record<string, unknown>[];
+      videos30d?: Record<string, unknown>[];
+      videos7d?: Record<string, unknown>[];
     } | null;
 
     if (data?.ok && data.source) {
@@ -612,12 +664,79 @@ export async function searchManualAnalysis(
       if (settings.activeTikTokProvider === "kalodata") {
         incrementKalodataQuota(1);
       }
+      const baseMock = getMockTop50Products();
+      if (mode === "product" && data.detail) {
+        const mapped = mapRawRowToProduct(data.detail, 0, baseMock);
+        if (mapped) {
+          if (Array.isArray(data.videos30d) && data.videos30d.length > 0) {
+            mapped.winningVideosAllTime = data.videos30d.map((v, i) =>
+              mapKalodataVideoToWinning(v, i, mapped.price)
+            );
+          }
+          if (Array.isArray(data.videos7d) && data.videos7d.length > 0) {
+            mapped.winningVideos7d = data.videos7d.map((v, i) =>
+              mapKalodataVideoToWinning(v, i, mapped.price)
+            );
+          }
+          liveDetailProduct = mapped;
+        }
+      } else if (mode === "product" && Array.isArray(data.rawItems)) {
+        liveMappedProducts = data.rawItems
+          .map((row, idx) => mapRawRowToProduct(row, idx, baseMock))
+          .filter((x): x is ProductItem => x !== null);
+      }
     } else if (data?.message) {
       warningMessage = data.message;
     }
   } catch {
     warningMessage =
       "Gagal menghubungi /api/tiktok-search; menampilkan hasil fuzzy search lokal/CSV.";
+  }
+
+  if (liveDetailProduct) {
+    const record: AnalysisCacheEntry = {
+      queryKey,
+      mode: "product",
+      query,
+      cachedAt: new Date().toISOString(),
+      product: liveDetailProduct,
+    };
+    await idbPut("analysis_history", record).catch(() => {});
+    pushRecentAnalysis({
+      mode: "product",
+      query,
+      label: liveDetailProduct.name,
+    });
+    return {
+      mode,
+      searchKind,
+      source,
+      fromCache: false,
+      exactRecord: record,
+    };
+  }
+
+  if (liveMappedProducts.length > 0) {
+    const productCandidates: SearchProductCandidate[] = liveMappedProducts.map(
+      (p) => ({
+        id: p.id,
+        name: p.name,
+        shopName: p.shopName,
+        price: p.price,
+        commissionRate: p.commissionRate,
+        sold1d: p.sold1d,
+        tiktokProductUrl: p.tiktokProductUrl,
+        matchScore: Math.max(75, computeTokenScore(query, p.name)),
+      })
+    );
+    return {
+      mode,
+      searchKind,
+      source,
+      fromCache: false,
+      productCandidates,
+      allLocalProducts: liveMappedProducts,
+    };
   }
 
   // 3. Build pool from uploaded CSV (if any) + local catalog for fuzzy candidate matching

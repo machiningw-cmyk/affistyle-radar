@@ -11,7 +11,7 @@ export const DEFAULT_API_SETTINGS: ApiSettings = {
   dailyCacheEnabled: true,
   kalodataKey: "",
   kalodataProductEndpoint:
-    "https://www.kalodata.com/openapi/v1/tiktok/product/list",
+    "https://www.kalodata.com/openapi/v1/tiktok/product/rank",
   kalodataHeaderMode: "access-key",
   kalodataCustomHeaderName: "",
   echotikKey: "",

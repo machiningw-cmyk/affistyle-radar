@@ -300,13 +300,18 @@ export function SettingsTab({
         <div className="space-y-3">
           <ApiKeyField
             id="key-kalodata"
-            label="Kalodata API Key (OpenAPI POST)"
+            label="Kalodata API Key (OpenAPI v1)"
             badge="Default"
             badgeTone="rose"
+            helperText="Tombol Test Koneksi memanggil GET /credit/balance (0 kredit) & menampilkan sisa saldo."
             placeholder="Masukkan Kalodata Access Key..."
             value={draft.kalodataKey}
             onChange={(kalodataKey) => patch({ kalodataKey })}
             provider="kalodata"
+            extraPayload={{
+              kalodataHeaderMode: draft.kalodataHeaderMode,
+              kalodataCustomHeaderName: draft.kalodataCustomHeaderName,
+            }}
           />
 
           {/* Tombol Test 1 Call Asli + Pengaturan Lanjutan (Opsional) */}
@@ -356,7 +361,7 @@ export function SettingsTab({
                   onChange={(e) =>
                     patch({ kalodataProductEndpoint: e.target.value })
                   }
-                  placeholder="https://www.kalodata.com/openapi/v1/tiktok/product/list"
+                  placeholder="https://www.kalodata.com/openapi/v1/tiktok/product/rank"
                   className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-[11px] font-mono text-slate-800 focus:outline-none focus:border-rose-500"
                 />
               </div>

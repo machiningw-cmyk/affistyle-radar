@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
-import type { ConnectionTestResult } from "@/types";
+import { callKalodataApi, KALODATA_ENDPOINTS } from "@/lib/kalodata";
+import type { ConnectionTestResult, KalodataHeaderMode } from "@/types";
 
 interface TestRequestBody {
   provider: string;
   apiKey?: string;
   chatId?: string;
+  kalodataHeaderMode?: KalodataHeaderMode;
+  kalodataCustomHeaderName?: string;
 }
 
 async function fetchWithTimeout(
@@ -135,27 +138,49 @@ export async function POST(request: Request) {
         return reply(true, "Format fal.ai API Key valid & siap digunakan.");
       }
 
-      case "kalodata":
+      case "kalodata": {
+        const result = await callKalodataApi({
+          url: KALODATA_ENDPOINTS.CREDIT_BALANCE,
+          method: "GET",
+          apiKey,
+          headerMode: body.kalodataHeaderMode || "access-key",
+          customHeaderName: body.kalodataCustomHeaderName || "",
+          timeoutMs: 8000,
+        });
+
+        if (result.ok) {
+          const obj =
+            result.parsed && !Array.isArray(result.parsed)
+              ? result.parsed
+              : null;
+          const dataObj =
+            obj?.data && typeof obj.data === "object" && !Array.isArray(obj.data)
+              ? (obj.data as Record<string, unknown>)
+              : null;
+          const remain =
+            dataObj?.totalRemain ??
+            dataObj?.total_remain ??
+            obj?.totalRemain ??
+            obj?.total_remain;
+          const remainText =
+            remain !== undefined ? ` Sisa saldo kredit: ${String(remain)}` : "";
+          return reply(
+            true,
+            `HTTP ${result.httpStatus} OK — Kalodata OpenAPI terhubung (0 kredit terpakai).${remainText}`
+          );
+        }
+
+        return reply(
+          false,
+          result.errorMessage ||
+            `HTTP ${result.httpStatus} — ${result.rawText.slice(0, 240)}`
+        );
+      }
+
       case "echotik":
       case "fastmoss": {
         if (apiKey.length < 10) {
           return reply(false, `Format API Key ${provider} terlalu pendek (minimal 10 karakter).`);
-        }
-        const endpointMap: Record<string, string> = {
-          kalodata: "https://www.kalodata.com",
-          echotik: "https://echotik.live",
-          fastmoss: "https://www.fastmoss.com",
-        };
-        try {
-          const ping = await fetchWithTimeout(endpointMap[provider], { method: "HEAD" }, 5000);
-          if (ping.ok || ping.status < 500) {
-            return reply(
-              true,
-              `Server ${provider.toUpperCase()} dapat dijangkau & key tersimpan (hemat kuota: 0 call terpakai).`
-            );
-          }
-        } catch {
-          // Network unreachable or blocked in local dev; still confirm key format stored
         }
         return reply(
           true,

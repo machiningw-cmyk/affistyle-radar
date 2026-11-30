@@ -1,68 +1,32 @@
 import { NextResponse } from "next/server";
+import {
+  callKalodataApi,
+  extractKalodataList,
+  KALODATA_ENDPOINTS,
+} from "@/lib/kalodata";
 import type { KalodataHeaderMode, TikTokDataProvider } from "@/types";
 
 interface SyncRequestBody {
-  type?: "products" | "creators";
+  type?: "products" | "creators" | "product_videos" | "creator_videos";
   provider?: TikTokDataProvider;
   kalodataProductEndpoint?: string;
   kalodataHeaderMode?: KalodataHeaderMode;
   kalodataCustomHeaderName?: string;
+  categoryIds?: string[];
+  productId?: string;
+  creatorId?: string;
+  isAiVideo?: 0 | 1;
   testOnly?: boolean;
 }
 
-const DEFAULT_KALODATA_PRODUCT_URL =
-  "https://www.kalodata.com/openapi/v1/tiktok/product/list";
-const DEFAULT_KALODATA_CREATOR_URL =
-  "https://www.kalodata.com/openapi/v1/tiktok/creator/list";
-
-function buildKalodataHeaders(
-  apiKey: string,
-  mode: KalodataHeaderMode = "access-key",
-  customHeaderName = ""
-): Record<string, string> {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    Accept: "application/json",
-  };
-  if (mode === "bearer") {
-    headers["Authorization"] = `Bearer ${apiKey}`;
-  } else if (mode === "x-api-key") {
-    headers["X-API-Key"] = apiKey;
-  } else if (mode === "custom" && customHeaderName.trim()) {
-    headers[customHeaderName.trim()] = apiKey;
-  } else {
-    headers["Access-Key"] = apiKey;
-  }
-  return headers;
-}
-
-function getDateRange(daysBack: number): { startDate: string; endDate: string } {
-  const end = new Date();
-  const start = new Date();
-  start.setDate(end.getDate() - daysBack);
-  return {
-    startDate: start.toISOString().slice(0, 10),
-    endDate: end.toISOString().slice(0, 10),
-  };
-}
-
-async function fetchWithTimeout(
-  url: string,
-  init: RequestInit,
-  timeoutMs = 10000
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function formatRawError(status: number, bodyText: string, endpoint: string): string {
-  const snippet = bodyText.replace(/\s+/g, " ").trim().slice(0, 320);
-  return `HTTP ${status} dari ${endpoint} — Balasan server: ${snippet || "(body kosong)"}`;
+function isPreOrderName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    lower.includes("pre-order") ||
+    lower.includes("preorder") ||
+    lower.includes("[po]") ||
+    /\bpo\b/.test(lower)
+  );
 }
 
 export async function POST(request: Request) {
@@ -94,191 +58,241 @@ export async function POST(request: Request) {
       );
     }
 
-    let targetUrl = "";
-    let init: RequestInit = {};
-
     if (provider === "kalodata") {
-      const customUrl = (body.kalodataProductEndpoint || "").trim();
-      targetUrl =
-        type === "creators"
-          ? DEFAULT_KALODATA_CREATOR_URL
-          : customUrl || DEFAULT_KALODATA_PRODUCT_URL;
+      // 1. Product Winning Videos (30d + 7d)
+      if (type === "product_videos" && body.productId) {
+        const basePayload: Record<string, unknown> = {
+          region: "ID",
+          language: "id-ID",
+          currency: "IDR",
+          product_id: body.productId,
+          page_size: 5,
+          page_number: 1,
+          sort_field: { field: "revenue", type: "DESC" },
+          ...(body.isAiVideo !== undefined ? { is_ai_video: body.isAiVideo } : {}),
+        };
 
-      const { startDate, endDate } = getDateRange(type === "creators" ? 30 : 1);
-      const payload =
-        type === "creators"
-          ? {
-              country: "ID",
-              startDate,
-              endDate,
-              pageNo: 1,
-              pageSize: body.testOnly ? 1 : 20,
-              sortBy: "revenue",
-              sortOrder: "desc",
-            }
-          : {
-              country: "ID",
-              startDate,
-              endDate,
-              pageNo: 1,
-              pageSize: body.testOnly ? 1 : 50,
-              channel: "video",
-              excludePreOrder: true,
-              sortBy: "revenue",
-              sortOrder: "desc",
-            };
+        const [res30d, res7d] = await Promise.all([
+          callKalodataApi({
+            url: KALODATA_ENDPOINTS.VIDEO_RANK,
+            method: "POST",
+            apiKey,
+            headerMode: body.kalodataHeaderMode,
+            customHeaderName: body.kalodataCustomHeaderName,
+            body: { ...basePayload, date_range: "last30Day" },
+          }),
+          callKalodataApi({
+            url: KALODATA_ENDPOINTS.VIDEO_RANK,
+            method: "POST",
+            apiKey,
+            headerMode: body.kalodataHeaderMode,
+            customHeaderName: body.kalodataCustomHeaderName,
+            body: {
+              ...basePayload,
+              date_range: "last7Day",
+              publish_date_range: "<7",
+            },
+          }),
+        ]);
 
-      init = {
-        method: "POST",
-        headers: buildKalodataHeaders(
-          apiKey,
-          body.kalodataHeaderMode,
-          body.kalodataCustomHeaderName
-        ),
-        body: JSON.stringify(payload),
-      };
-    } else if (provider === "echotik") {
-      targetUrl =
-        type === "creators"
-          ? "https://open.echotik.live/api/v1/creators/ranking?category=womens_fashion&range=30d&limit=20"
-          : "https://open.echotik.live/api/v1/products/ranking?category=womens_fashion&range=1d&non_live=true&limit=50";
-      init = {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-          "X-API-Key": apiKey,
-        },
-      };
-    } else if (provider === "fastmoss") {
-      targetUrl =
-        type === "creators"
-          ? "https://api.fastmoss.com/v1/creator/top?category=womenswear&days=30&limit=20"
-          : "https://api.fastmoss.com/v1/product/top?category=womenswear&days=1&source=video&limit=50";
-      init = {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-          "X-API-Key": apiKey,
-        },
-      };
-    } else {
-      targetUrl = `https://api.apify.com/v2/users/me?token=${encodeURIComponent(apiKey)}`;
-      init = { method: "GET", headers: { Accept: "application/json" } };
-    }
-
-    try {
-      const res = await fetchWithTimeout(targetUrl, init);
-      const rawText = await res.text();
-      let parsed: Record<string, unknown> | unknown[] | null = null;
-      try {
-        parsed = JSON.parse(rawText) as Record<string, unknown> | unknown[];
-      } catch {
-        parsed = null;
-      }
-
-      if (body.testOnly) {
-        return NextResponse.json({
-          ok: res.ok,
-          httpStatus: res.status,
-          endpoint: targetUrl,
-          rawSnippet: rawText.slice(0, 600) || "(body kosong)",
-          message: res.ok
-            ? `HTTP ${res.status} OK dari ${targetUrl}`
-            : formatRawError(res.status, rawText, targetUrl),
-        });
-      }
-
-      if (!res.ok) {
-        return NextResponse.json(
-          {
-            ok: false,
-            httpStatus: res.status,
-            endpoint: targetUrl,
-            rawSnippet: rawText.slice(0, 500),
-            message: formatRawError(res.status, rawText, targetUrl),
-          },
-          { status: res.status }
-        );
-      }
-
-      // Check API-level error inside HTTP 200 JSON (common in Kalodata OpenAPI: { code != 0 / success: false })
-      if (parsed && !Array.isArray(parsed)) {
-        const apiSuccess = parsed.success;
-        const apiCode = parsed.code;
-        if (
-          apiSuccess === false ||
-          (typeof apiCode === "number" && apiCode !== 0 && apiCode !== 200) ||
-          (typeof apiCode === "string" &&
-            apiCode !== "0" &&
-            apiCode !== "200" &&
-            apiCode.toUpperCase() !== "OK")
-        ) {
+        if (!res30d.ok && !res7d.ok) {
           return NextResponse.json(
             {
               ok: false,
-              httpStatus: res.status,
-              endpoint: targetUrl,
-              rawSnippet: rawText.slice(0, 500),
-              message: formatRawError(res.status, rawText, targetUrl),
+              httpStatus: res30d.httpStatus,
+              message: res30d.errorMessage || "Gagal mengambil video winning Kalodata.",
             },
-            { status: 400 }
+            { status: res30d.httpStatus || 502 }
           );
         }
+
+        return NextResponse.json({
+          ok: true,
+          source: "kalodata",
+          videos30d: extractKalodataList(res30d.parsed),
+          videos7d: extractKalodataList(res7d.parsed),
+        });
       }
 
-      const dataObj =
-        parsed && !Array.isArray(parsed)
-          ? (parsed.data as Record<string, unknown> | unknown[] | undefined)
-          : undefined;
+      // 2. Creator 5 Latest Top Videos (7d)
+      if (type === "creator_videos" && body.creatorId) {
+        const res = await callKalodataApi({
+          url: KALODATA_ENDPOINTS.VIDEO_RANK,
+          method: "POST",
+          apiKey,
+          headerMode: body.kalodataHeaderMode,
+          customHeaderName: body.kalodataCustomHeaderName,
+          body: {
+            region: "ID",
+            language: "id-ID",
+            currency: "IDR",
+            creator_id: body.creatorId,
+            date_range: "last7Day",
+            publish_date_range: "<7",
+            sort_field: { field: "revenue", type: "DESC" },
+            page_size: 5,
+            page_number: 1,
+          },
+        });
 
-      const list = Array.isArray(parsed)
-        ? parsed
-        : Array.isArray(dataObj)
-          ? dataObj
-          : dataObj &&
-              typeof dataObj === "object" &&
-              Array.isArray((dataObj as Record<string, unknown>).list)
-            ? ((dataObj as Record<string, unknown>).list as unknown[])
-            : parsed && !Array.isArray(parsed) && Array.isArray(parsed.list)
-              ? (parsed.list as unknown[])
-              : parsed && !Array.isArray(parsed) && Array.isArray(parsed.items)
-                ? (parsed.items as unknown[])
-                : [];
+        if (!res.ok) {
+          return NextResponse.json(
+            { ok: false, httpStatus: res.httpStatus, message: res.errorMessage },
+            { status: res.httpStatus || 502 }
+          );
+        }
 
-      if (list.length === 0) {
+        return NextResponse.json({
+          ok: true,
+          source: "kalodata",
+          videos7d: extractKalodataList(res.parsed),
+        });
+      }
+
+      // 3. Top 50 Products or Top 20 Creators
+      const customProductUrl = (body.kalodataProductEndpoint || "").trim();
+      const targetUrl =
+        type === "creators"
+          ? KALODATA_ENDPOINTS.CREATOR_RANK
+          : customProductUrl || KALODATA_ENDPOINTS.PRODUCT_RANK;
+
+      const payload: Record<string, unknown> =
+        type === "creators"
+          ? {
+              region: "ID",
+              language: "id-ID",
+              currency: "IDR",
+              date_range: "last30Day",
+              sort_field: { field: "revenue", type: "DESC" },
+              page_size: body.testOnly ? 1 : 20,
+              page_number: 1,
+            }
+          : {
+              region: "ID",
+              language: "id-ID",
+              currency: "IDR",
+              date_range: "lastDay",
+              sort_field: { field: "video_revenue", type: "DESC" },
+              page_size: body.testOnly ? 1 : 50,
+              page_number: 1,
+              is_affiliate: 1,
+              need_image: 1,
+              need_extra: true,
+              ...(Array.isArray(body.categoryIds) && body.categoryIds.length > 0
+                ? { category_ids: body.categoryIds }
+                : {}),
+            };
+
+      const result = await callKalodataApi({
+        url: targetUrl,
+        method: "POST",
+        apiKey,
+        headerMode: body.kalodataHeaderMode,
+        customHeaderName: body.kalodataCustomHeaderName,
+        body: payload,
+      });
+
+      if (body.testOnly) {
+        return NextResponse.json({
+          ok: result.ok,
+          httpStatus: result.httpStatus,
+          endpoint: result.endpoint,
+          rawSnippet: result.rawText.slice(0, 600) || "(body kosong)",
+          message: result.ok
+            ? `HTTP ${result.httpStatus} OK dari ${result.endpoint}`
+            : result.errorMessage || `HTTP ${result.httpStatus} Error`,
+        });
+      }
+
+      if (!result.ok) {
+        return NextResponse.json(
+          {
+            ok: false,
+            httpStatus: result.httpStatus,
+            endpoint: result.endpoint,
+            rawSnippet: result.rawText.slice(0, 500),
+            message: result.errorMessage,
+          },
+          { status: result.httpStatus >= 400 ? result.httpStatus : 400 }
+        );
+      }
+
+      let rawItems = extractKalodataList(result.parsed);
+      let filteredPreOrderCount = 0;
+
+      if (type === "products") {
+        const before = rawItems.length;
+        rawItems = rawItems.filter((item) => {
+          const name = String(item.product_name || item.title || item.name || "");
+          return !isPreOrderName(name);
+        });
+        filteredPreOrderCount = before - rawItems.length;
+      }
+
+      if (rawItems.length === 0) {
         return NextResponse.json({
           ok: false,
-          httpStatus: res.status,
-          endpoint: targetUrl,
-          rawSnippet: rawText.slice(0, 500),
-          message: `HTTP ${res.status} dari ${targetUrl}, tetapi array data kosong. Balasan asli: ${rawText.slice(0, 280)}`,
+          httpStatus: result.httpStatus,
+          endpoint: result.endpoint,
+          rawSnippet: result.rawText.slice(0, 500),
+          message: `HTTP ${result.httpStatus} OK tetapi array data kosong. Balasan asli: ${result.rawText.slice(0, 260)}`,
         });
       }
 
       return NextResponse.json({
         ok: true,
-        httpStatus: res.status,
-        source: provider,
+        httpStatus: result.httpStatus,
+        source: "kalodata",
         syncedAt: new Date().toISOString(),
-        rawItems: list,
+        filteredPreOrderCount,
+        rawItems,
       });
-    } catch (err) {
-      const detail =
-        err instanceof Error
-          ? `${err.name}: ${err.message}${err.cause ? ` (${String(err.cause)})` : ""}`
-          : String(err);
+    }
+
+    // Other backup providers (EchoTik, FastMoss, Apify)
+    const urlMap: Record<string, string> = {
+      echotik:
+        type === "creators"
+          ? "https://open.echotik.live/api/v1/creators/ranking?category=womens_fashion&range=30d&limit=20"
+          : "https://open.echotik.live/api/v1/products/ranking?category=womens_fashion&range=1d&non_live=true&limit=50",
+      fastmoss:
+        type === "creators"
+          ? "https://api.fastmoss.com/v1/creator/top?category=womenswear&days=30&limit=20"
+          : "https://api.fastmoss.com/v1/product/top?category=womenswear&days=1&source=video&limit=50",
+      apify: `https://api.apify.com/v2/users/me?token=${encodeURIComponent(apiKey)}`,
+    };
+    const targetUrl = urlMap[provider];
+    const res = await fetch(targetUrl, {
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${apiKey}`,
+        "X-API-Key": apiKey,
+      },
+    });
+    const rawText = await res.text();
+    if (!res.ok) {
       return NextResponse.json(
         {
           ok: false,
-          httpStatus: 0,
-          endpoint: targetUrl,
-          message: `Network Error ke ${targetUrl} — ${detail}`,
+          httpStatus: res.status,
+          message: `HTTP ${res.status} dari ${targetUrl} — ${rawText.slice(0, 280)}`,
         },
-        { status: 502 }
+        { status: res.status }
       );
     }
+    const parsed = JSON.parse(rawText) as Record<string, unknown> | unknown[];
+    const rawItems = extractKalodataList(parsed);
+    return NextResponse.json({
+      ok: rawItems.length > 0,
+      httpStatus: res.status,
+      source: provider,
+      syncedAt: new Date().toISOString(),
+      rawItems,
+      message:
+        rawItems.length === 0
+          ? `HTTP ${res.status} OK tetapi array data kosong: ${rawText.slice(0, 240)}`
+          : undefined,
+    });
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     return NextResponse.json(
